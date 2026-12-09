@@ -174,7 +174,8 @@ function mapThinkingContentArray(
       return block as unknown[];
     }
 
-    if (!isThinkingBlock(block)) {
+    // Signed provider content must survive display and context hooks byte-for-byte.
+    if (!isThinkingBlock(block) || typeof block.thinkingSignature === "string") {
       return block;
     }
 

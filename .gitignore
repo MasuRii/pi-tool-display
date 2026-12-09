@@ -5,3 +5,6 @@ dist/
 coverage/
 config.json
 *.tmp
+
+# Local Pi profiles and sessions
+.pi/

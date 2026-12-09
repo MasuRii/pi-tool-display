@@ -18,7 +18,7 @@ const diffConfig = {
 	expandedPreviewMaxLines: 32,
 };
 
-function renderInsideToolBox(component: Component, width: number): string[] {
+function renderInsideToolBox(component: Component, width: number): readonly string[] {
 	const box = new Box(1, 1);
 	box.addChild(component);
 	return box.render(width);
@@ -62,4 +62,13 @@ test("PR #24: lockfile uses patched esbuild 0.28.1", () => {
 		packages?: Record<string, { version?: string }>;
 	};
 	assert.equal(lockfile.packages?.["node_modules/esbuild"]?.version, "0.28.1");
+});
+
+test("Pi 1.6: package peers include the current Pi release", () => {
+	const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+		peerDependencies?: Record<string, string>;
+	};
+	for (const dependency of ["@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"]) {
+		assert.match(manifest.peerDependencies?.[dependency] ?? "", /\^1\.6\.0/);
+	}
 });
