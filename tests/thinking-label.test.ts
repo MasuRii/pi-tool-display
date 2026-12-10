@@ -70,3 +70,24 @@ test("thinking context sanitization removes presentation labels before model con
   ]);
   assert.deepEqual(event.messages[1], { role: "user", content: "keep me" });
 });
+
+test("signed thinking remains byte-identical through display and context hooks", async () => {
+  const handlers = captureThinkingHandlers();
+  for (const api of ["claude-agent-sdk", "anthropic-messages"]) {
+    for (const thinking of ["Check the file.\n\n", "  Thinking: literal model text\n", "\u001b[31mliteral escape\u001b[0m", "\n\n"]) {
+      const block = Object.freeze({ type: "thinking", thinking, thinkingSignature: "signed-provider-block" });
+      const message = { role: "assistant", api, content: [block] };
+      const original = JSON.stringify(message);
+      for (const name of ["message_update", "message_end"]) {
+        await handlers.get(name)?.({ message }, {
+          ui: { theme: { fg: (_color: string, text: string) => `\u001b[31m${text}\u001b[0m` } },
+        });
+        assert.equal(JSON.stringify(message), original, `${name} must not change signed content`);
+        assert.equal(message.content[0], block);
+      }
+      const event = { messages: [structuredClone(message)] };
+      await handlers.get("context")?.(event, {});
+      assert.equal(JSON.stringify(event.messages[0]), original, "context must preserve the original bytes");
+    }
+  }
+});

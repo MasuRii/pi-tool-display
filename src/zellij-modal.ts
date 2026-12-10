@@ -249,7 +249,7 @@ export interface ZellijModalRenderOutput {
  */
 export interface ZellijModalContentRenderer {
 	/** Render content into lines for the given width. */
-	render(width: number): string[];
+	render(width: number): readonly string[];
 	/** Invalidate internal caches. */
 	invalidate(): void;
 	/** Optional input handler. */
@@ -859,7 +859,7 @@ export class ZellijSettingsModal implements ZellijModalContentRenderer {
 	/**
 	 * Render settings modal content.
 	 */
-	render(width: number): string[] {
+	render(width: number) {
 		const safeWidth = Math.max(1, width);
 		try {
 			return this.container.render(safeWidth);
