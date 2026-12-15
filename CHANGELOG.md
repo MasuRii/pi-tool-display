@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Thinking labels no longer modify streamed messages, saved history or model input, preserving signed thinking and whitespace ([#33](https://github.com/MasuRii/pi-tool-display/issues/33)). Hosts with Markdown transformers show `Thinking:` in a separate paragraph above expanded thinking. Pi versions before 0.84, including the entire currently declared peer range, no longer show this extension's label and use Pi's native thinking display. Collapsed thinking keeps Pi's native display. Existing sessions are not rewritten.
+
 ## [0.5.0] - 2026-07-03
 
 ### Added

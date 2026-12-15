@@ -31,7 +31,7 @@ OpenCode-style tool rendering for the [Pi coding agent](https://github.com/mario
 - **Progressive collapsed diff hints** that shorten automatically on small terminal widths instead of overflowing
 - **Hashline-anchor diff gutters** that preserve `LINE#HASH` labels from anchored read/edit output when those lines are rendered in diffs
 - **Three presets**: `opencode`, `balanced`, and `verbose`
-- **Thinking labels** during streaming and final message rendering, with context sanitization to avoid leaking presentation labels back into future model turns
+- **[Display-only thinking labels](#thinking-labels)** for expanded thinking on Pi hosts with Markdown transformers
 - **Optional native user message box** with markdown-aware rendering and safer ANSI/background handling
 - **Per-tool ownership toggles** so this extension can coexist with other renderer extensions
 - **Capability-aware settings** that keep MCP and RTK-specific controls aligned with the current environment
@@ -293,7 +293,11 @@ When content is available, `write` call summaries include line count and byte si
 
 ### Thinking labels
 
-Thinking blocks are labeled during streaming and on final messages. Before the next model turn, the extension sanitizes those presentation labels out of the stored assistant context so they do not accumulate or pollute future prompts.
+On hosts with Markdown transformers, the interactive UI shows an accent-colored `Thinking:` paragraph above each nonempty run of expanded thinking during streaming, on completion and in restored conversations. Pi groups adjacent thinking blocks and handles Markdown styling, collapsed labels and toggling as usual. The label and blank line take two extra rows at normal widths. If the run already starts with a visible `Thinking:` (any case, including ANSI styling), the extension leaves it alone.
+
+Only the displayed Markdown changes. Later Markdown transformers see the label, but shared events, saved messages, exports and future model requests keep the original thinking, including whitespace, signatures and redaction. Older sessions aren't repaired: previously saved labels may still be replayed, and lost whitespace can't be recovered.
+
+On `/resume` or `/fork`, a slow extension loaded earlier can give Pi time to draw and cache restored thinking before this extension receives the UI. The text stays intact, but the label may not appear until Pi redraws that content after a resize, theme change or thinking toggle.
 
 ### Native user message box
 
@@ -303,6 +307,7 @@ When enabled, user prompts render inside a bordered box using Pi's native user m
 
 The extension checks the current Pi environment and adjusts behavior automatically:
 
+- **Markdown transformer unavailable**: Pi renders thinking natively, without an added label. Pi introduced `pi.registerMarkdownTransformer` in 0.84.0. The declared peer ranges still end at 0.80.x, so this fallback applies to the locked 0.80.3 host.
 - **MCP tooling unavailable at startup**: MCP settings can be hidden from the modal, but the configured MCP output mode is preserved because MCP tools may register later
 - **RTK optimizer unavailable**: RTK hint settings are hidden and RTK compaction hints are disabled
 
@@ -358,7 +363,7 @@ pi-tool-display/
 │   ├── pending-diff-preview.ts      # Partial edit/write preview projection helpers
 │   ├── presets.ts                   # Preset definitions and matching
 │   ├── render-utils.ts              # Shared rendering helpers
-│   ├── thinking-label.ts            # Thinking label formatting and context sanitization
+│   ├── thinking-label.ts            # Display-only Markdown transformer for expanded thinking
 │   ├── tool-overrides.ts            # Built-in, MCP, and opt-in custom renderer overrides
 │   ├── types.ts                     # Shared config and type definitions
 │   ├── user-message-box-markdown.ts # Markdown extraction for user message rendering
@@ -383,6 +388,7 @@ pi-tool-display/
     ├── index-integration.test.ts    # Integration tests for extension lifecycle
     ├── presets-edge.test.ts         # Preset edge case tests
     ├── reload-behavior.test.ts      # Reload-safe cleanup and re-registration tests
+    ├── thinking-label-modern.mjs    # Separate Pi 1.10.0 renderer and replay tests
     ├── tool-overrides-config.test.ts    # Tool override config tests
     ├── tool-overrides-registration.test.ts # Tool override registration tests
     └── tool-ui-utils.test.ts        # Utility tests for user message and diff helpers
@@ -397,8 +403,25 @@ npm run build
 # Run tests
 npm run test
 
-# Full verification
+# Type check and run the locked suite
 npm run check
+```
+
+### Thinking label integration tests
+
+The locked suite covers the fallback on Pi 0.80.3. Its reload test expects `config.json` at the repository root; if absent, use a temporary copy of `config/config.example.json`.
+
+Run the renderer and replay tests separately from the repository root with Node 24. This installs Pi 1.10.0 in a temporary directory, without changing the project's dependencies. The tests use a temporary home and agent directory, Pi's in-memory faux provider and a local test tool. No credentials are needed.
+
+```bash
+(
+  set -eu
+  modern=$(mktemp -d)
+  trap 'rm -rf "$modern"' EXIT
+  npm install --prefix "$modern" --no-save --no-package-lock --ignore-scripts \
+    @earendil-works/pi-coding-agent@1.10.0 @earendil-works/pi-ai@1.10.0
+  env -i PATH="$PATH" PI_MODERN="$modern/node_modules" node --test tests/thinking-label-modern.mjs
+)
 ```
 
 ## Related Pi Extensions
