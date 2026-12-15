@@ -9,6 +9,7 @@ import {
   patchUserMessageRenderPrototype,
   type PatchableUserMessagePrototype,
 } from "./user-message-box-patch.js";
+import { themeColorKey } from "./ansi-utils.js";
 import {
   extractUserMessageMarkdownState,
   type UserMessageMarkdownState,
@@ -31,6 +32,7 @@ export interface UserMessageTheme extends UserMessageBackgroundTheme {
 interface CachedUserMessageMarkdownRenderer {
   text: string;
   theme: unknown;
+  themeKey?: string;
   defaultTextStyle?: Record<string, unknown>;
   renderer: { render(width: number): string[] };
   renderedWidth: number;
@@ -40,6 +42,7 @@ interface CachedUserMessageMarkdownRenderer {
 interface CachedUserMessageFinalOutput {
   width: number;
   theme: UserMessageTheme | undefined;
+  themeKey: string;
   hasMarkdownState: boolean;
   text?: string;
   markdownTheme?: unknown;
@@ -49,6 +52,7 @@ interface CachedUserMessageFinalOutput {
 
 interface CachedUserMessageBodyLines {
   width: number;
+  themeKey: string;
   lines: string[];
 }
 
@@ -59,6 +63,17 @@ const USER_MESSAGE_TOP_MARGIN_LINES = 1;
 const USER_MESSAGE_PATCH_VERSION = 8;
 const MAX_USER_MESSAGE_MARKDOWN_TEXT_LENGTH = 100_000;
 const MAX_USER_MESSAGE_MARKDOWN_LINE_COUNT = 2_000;
+const USER_MESSAGE_THEME_FG_SLOTS = [
+  "border", "accent", "text", "userMessageText",
+  "mdHeading", "mdLink", "mdLinkUrl", "mdCode", "mdCodeBlock", "mdCodeBlockBorder",
+  "mdQuote", "mdQuoteBorder", "mdHr", "mdListBullet",
+] as const;
+const USER_MESSAGE_THEME_BG_SLOTS = ["userMessageBg"] as const;
+
+/** Pi switches themes in place, so caches compare this key, not the theme object. */
+function userMessageThemeKey(theme: UserMessageTheme | undefined): string {
+  return themeColorKey(theme, USER_MESSAGE_THEME_FG_SLOTS, USER_MESSAGE_THEME_BG_SLOTS);
+}
 
 function colorBorder(theme: UserMessageTheme | undefined, text: string): string {
   if (!text || !theme) {
@@ -212,8 +227,9 @@ function hasSameFinalOutputState(
   width: number,
   theme: UserMessageTheme | undefined,
   markdownState: UserMessageMarkdownState | undefined,
+  themeKey: string,
 ): boolean {
-  if (cached.width !== width || cached.theme !== theme) {
+  if (cached.width !== width || cached.theme !== theme || cached.themeKey !== themeKey) {
     return false;
   }
 
@@ -237,11 +253,13 @@ function toFinalOutputCacheEntry(
   theme: UserMessageTheme | undefined,
   markdownState: UserMessageMarkdownState | undefined,
   output: string[],
+  themeKey: string,
 ): CachedUserMessageFinalOutput {
   if (!markdownState) {
     return {
       width,
       theme,
+      themeKey,
       hasMarkdownState: false,
       output,
     };
@@ -250,6 +268,7 @@ function toFinalOutputCacheEntry(
   return {
     width,
     theme,
+    themeKey,
     hasMarkdownState: true,
     text: markdownState.text,
     markdownTheme: markdownState.theme,
@@ -279,13 +298,14 @@ export function createUserMessageMarkdownLineRenderer(
   instance: object,
   markdownState: UserMessageMarkdownState,
   width: number,
+  themeKey?: string,
 ) => string[] {
   const cache = new WeakMap<object, CachedUserMessageMarkdownRenderer>();
 
-  return (instance, markdownState, width) => {
+  return (instance, markdownState, width, themeKey) => {
     const cached = cache.get(instance);
     const canReuseRenderer = cached
-      ? hasSameMarkdownState(cached, markdownState)
+      ? hasSameMarkdownState(cached, markdownState) && cached.themeKey === themeKey
       : false;
 
     if (canReuseRenderer && cached?.renderedWidth === width) {
@@ -300,6 +320,7 @@ export function createUserMessageMarkdownLineRenderer(
     cache.set(instance, {
       text: markdownState.text,
       theme: markdownState.theme,
+      themeKey,
       defaultTextStyle: markdownState.defaultTextStyle,
       renderer,
       renderedWidth: width,
@@ -319,6 +340,7 @@ function renderUserMessageBodyLines(
   originalRender: (width: number) => string[],
   markdownState: UserMessageMarkdownState | undefined,
   originalBodyLineCache?: WeakMap<object, CachedUserMessageBodyLines>,
+  themeKey = "",
 ): string[] {
   if (typeof instance !== "object" || instance === null) {
     return originalRender.call(instance, innerWidth) as string[];
@@ -326,12 +348,12 @@ function renderUserMessageBodyLines(
 
   if (!markdownState) {
     const cached = originalBodyLineCache?.get(instance);
-    if (cached?.width === innerWidth) {
+    if (cached?.width === innerWidth && cached.themeKey === themeKey) {
       return cached.lines;
     }
 
     const lines = originalRender.call(instance, innerWidth) as string[];
-    originalBodyLineCache?.set(instance, { width: innerWidth, lines });
+    originalBodyLineCache?.set(instance, { width: innerWidth, themeKey, lines });
     return lines;
   }
 
@@ -344,6 +366,7 @@ function renderUserMessageBodyLines(
       instance,
       markdownState,
       innerWidth,
+      themeKey,
     );
   } catch {
     return originalRender.call(instance, innerWidth) as string[];
@@ -377,9 +400,10 @@ export function patchNativeUserMessagePrototype(
         }
 
         const theme = getTheme();
+        const themeKey = userMessageThemeKey(theme);
         if (canCacheFinalOutput) {
           const cached = finalOutputCache.get(this as object);
-          if (cached && hasSameFinalOutputState(cached, safeWidth, theme, markdownState)) {
+          if (cached && hasSameFinalOutputState(cached, safeWidth, theme, markdownState, themeKey)) {
             return cached.output;
           }
         }
@@ -391,6 +415,7 @@ export function patchNativeUserMessagePrototype(
           originalRender,
           markdownState,
           originalBodyLineCache,
+          themeKey,
         );
         const contentLines = normalizeUserMessageContentLines(lines);
         const paddedContentLines = addUserMessageVerticalPadding(
@@ -409,7 +434,7 @@ export function patchNativeUserMessagePrototype(
         if (canCacheFinalOutput) {
           finalOutputCache.set(
             this as object,
-            toFinalOutputCacheEntry(safeWidth, theme, markdownState, output),
+            toFinalOutputCacheEntry(safeWidth, theme, markdownState, output, themeKey),
           );
         }
 

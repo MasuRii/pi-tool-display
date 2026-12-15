@@ -114,3 +114,33 @@ export function filterSgrSequences(
 export function sanitizeAnsiForThemedOutput(text: string): string {
   return filterSgrSequences(text, stripBackgroundSgrParams);
 }
+
+export interface ThemeColorReader {
+  getFgAnsi?(color: string): string;
+  getBgAnsi?(color: string): string;
+}
+
+/**
+ * The current escape codes of a few theme slots, joined into one string.
+ * Pi switches themes in place (same object), so a cache that checks theme
+ * identity never sees a light/dark switch; compare this key instead.
+ */
+export function themeColorKey(
+  theme: ThemeColorReader | undefined,
+  fgSlots: readonly string[],
+  bgSlots: readonly string[],
+): string {
+  if (!theme) {
+    return "";
+  }
+  // Only the cheap ANSI lookups: render paths call this on every frame. A
+  // theme without them gets an empty key, which keeps identity caching.
+  const read = (slot: string, kind: "fg" | "bg"): string => {
+    try {
+      return (kind === "fg" ? theme.getFgAnsi?.(slot) : theme.getBgAnsi?.(slot)) ?? "";
+    } catch {
+      return "";
+    }
+  };
+  return [...fgSlots.map((slot) => read(slot, "fg")), ...bgSlots.map((slot) => read(slot, "bg"))].join("|");
+}

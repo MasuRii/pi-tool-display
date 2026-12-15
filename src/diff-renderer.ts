@@ -1,6 +1,6 @@
 import { Text, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import { getLanguageFromPath, highlightCode, type EditToolDetails } from "@earendil-works/pi-coding-agent";
-import { ANSI_SGR_PATTERN, STYLE_RESET_PARAMS, filterSgrSequences, toSgrParams, readSgrColorSequence, isFiniteSgrParam, expandSgrReset } from "./ansi-utils.js";
+import { ANSI_SGR_PATTERN, STYLE_RESET_PARAMS, filterSgrSequences, toSgrParams, readSgrColorSequence, isFiniteSgrParam, expandSgrReset, themeColorKey } from "./ansi-utils.js";
 import {
 	buildCollapsedDiffHintText,
 	clampRenderedLineToWidth,
@@ -2035,23 +2035,57 @@ function safeGetDiff(details: unknown): string {
 	return typeof typed.diff === "string" ? typed.diff : "";
 }
 
+const DIFF_THEME_FG_SLOTS = [
+	"toolDiffAdded", "toolDiffRemoved", "toolDiffContext", "toolOutput", "muted", "dim", "accent", "warning",
+	// highlightCode reads these from pi's global theme, which is the same theme object.
+	"syntaxComment", "syntaxKeyword", "syntaxFunction", "syntaxVariable", "syntaxString",
+	"syntaxNumber", "syntaxType", "syntaxOperator", "syntaxPunctuation",
+] as const;
+const DIFF_THEME_BG_SLOTS = ["toolSuccessBg", "toolPendingBg", "toolErrorBg", "userMessageBg"] as const;
+
+interface DiffThemeState {
+	key: string;
+	palette: DiffPalette;
+	containerBgAnsi: string | undefined;
+	highlightLine: CodeLineHighlighter;
+}
+
+/** Theme-derived diff colors, rebuilt when the theme's colors change (light/dark switch). */
+function createDiffThemeState(theme: DiffTheme, language: string | undefined): () => DiffThemeState {
+	let state: DiffThemeState | undefined;
+	return () => {
+		const key = themeColorKey(theme, DIFF_THEME_FG_SLOTS, DIFF_THEME_BG_SLOTS);
+		if (state?.key !== key) {
+			state = {
+				key,
+				palette: resolveDiffPalette(theme),
+				containerBgAnsi: resolveContainerBackgroundAnsi(theme),
+				highlightLine: createCodeLineHighlighter(language),
+			};
+		}
+		return state;
+	};
+}
+
 function createDiffRenderCache() {
 	let cachedWidth: number | undefined;
 	let cachedExpanded: boolean | undefined;
 	let cachedMode: DiffPresentationMode | undefined;
+	let cachedThemeKey: string | undefined;
 	let cachedLines: string[] | undefined;
 
 	return {
-		get(width: number, expanded: boolean, mode: DiffPresentationMode): string[] | undefined {
-			if (cachedLines && cachedWidth === width && cachedExpanded === expanded && cachedMode === mode) {
+		get(width: number, expanded: boolean, mode: DiffPresentationMode, themeKey: string): string[] | undefined {
+			if (cachedLines && cachedWidth === width && cachedExpanded === expanded && cachedMode === mode && cachedThemeKey === themeKey) {
 				return cachedLines;
 			}
 			return undefined;
 		},
-		set(width: number, expanded: boolean, mode: DiffPresentationMode, lines: string[]): string[] {
+		set(width: number, expanded: boolean, mode: DiffPresentationMode, themeKey: string, lines: string[]): string[] {
 			cachedWidth = width;
 			cachedExpanded = expanded;
 			cachedMode = mode;
+			cachedThemeKey = themeKey;
 			cachedLines = lines;
 			return lines;
 		},
@@ -2059,6 +2093,7 @@ function createDiffRenderCache() {
 			cachedWidth = undefined;
 			cachedExpanded = undefined;
 			cachedMode = undefined;
+			cachedThemeKey = undefined;
 			cachedLines = undefined;
 		},
 	};
@@ -2095,10 +2130,7 @@ export function renderEditDiffResult(
 	const showHashlineAnchors = options.expanded === true
 		&& parsed.entries.some((entry) => entry.kind === "line" && !!entry.hashlineAnchorContent);
 	const lineNumberWidth = getLineNumberWidth(parsed.entries, showHashlineAnchors);
-	const palette = resolveDiffPalette(theme);
-	const containerBgAnsi = resolveContainerBackgroundAnsi(theme);
-	const language = resolveLanguageFromPath(options.filePath);
-	const highlightLine = createCodeLineHighlighter(language);
+	const themeState = createDiffThemeState(theme, resolveLanguageFromPath(options.filePath));
 	const wordWrap = config.diffWordWrap;
 	const indicatorMode = resolveDiffIndicatorMode(config);
 
@@ -2108,13 +2140,14 @@ export function renderEditDiffResult(
 		render(width: number): string[] {
 			const safeWidth = normalizeDiffRenderWidth(width);
 			const mode = resolveDiffPresentationMode(config, safeWidth, canRenderSplitLayout(safeWidth));
-			const cached = cache.get(safeWidth, options.expanded, mode);
+			const { key: themeKey, palette, containerBgAnsi, highlightLine } = themeState();
+			const cached = cache.get(safeWidth, options.expanded, mode, themeKey);
 			if (cached) {
 				return cached;
 			}
 
 			if (mode === "summary") {
-				return cache.set(safeWidth, options.expanded, mode, clampDiffLinesToWidth(renderSingleDiffRow(buildDiffSummaryText(parsed.stats, safeWidth), "toolOutput", safeWidth, theme), safeWidth));
+				return cache.set(safeWidth, options.expanded, mode, themeKey, clampDiffLinesToWidth(renderSingleDiffRow(buildDiffSummaryText(parsed.stats, safeWidth), "toolOutput", safeWidth, theme), safeWidth));
 			}
 
 			const headerRows = renderHeaderRows(parsed.stats, mode, safeWidth, theme);
@@ -2150,7 +2183,7 @@ export function renderEditDiffResult(
 				: [...headerRows.map((row) => row.text), ...bodyWithLimit];
 
 			const clampedLines = clampDiffLinesToWidth(renderedLines, safeWidth);
-			return cache.set(safeWidth, options.expanded, mode, clampedLines);
+			return cache.set(safeWidth, options.expanded, mode, themeKey, clampedLines);
 		},
 		invalidate: cache.invalidate,
 	};
@@ -2418,10 +2451,7 @@ export function renderWriteDiffResult(
 	const overwriteGuard = hasComparablePrevious
 		? resolveWriteOverwriteGuard(previousLines, lines)
 		: undefined;
-	const palette = resolveDiffPalette(theme);
-	const containerBgAnsi = resolveContainerBackgroundAnsi(theme);
-	const language = resolveLanguageFromPath(filePath);
-	const highlightLine = createCodeLineHighlighter(language);
+	const themeState = createDiffThemeState(theme, resolveLanguageFromPath(filePath));
 	const wordWrap = config.diffWordWrap;
 	const indicatorMode = resolveDiffIndicatorMode(config);
 
@@ -2448,7 +2478,8 @@ export function renderWriteDiffResult(
 				: resolvedMode === "split"
 					? "unified"
 					: resolvedMode;
-			const cached = cache.get(safeWidth, options.expanded, mode);
+			const { key: themeKey, palette, containerBgAnsi, highlightLine } = themeState();
+			const cached = cache.get(safeWidth, options.expanded, mode, themeKey);
 			if (cached) {
 				return cached;
 			}
@@ -2460,7 +2491,7 @@ export function renderWriteDiffResult(
 				options.headerLabel,
 			);
 			if (overwriteGuard) {
-				return cache.set(safeWidth, options.expanded, mode, clampDiffLinesToWidth(
+				return cache.set(safeWidth, options.expanded, mode, themeKey, clampDiffLinesToWidth(
 					[header, ...renderWriteOverwriteGuardRows(overwriteGuard, safeWidth, theme)],
 					safeWidth,
 				));
@@ -2470,7 +2501,7 @@ export function renderWriteDiffResult(
 				const summaryRows = approximateStats.lines === 0
 					? [header]
 					: [header, ...renderSingleDiffRow(buildDiffSummaryText(approximateStats, safeWidth), "toolOutput", safeWidth, theme)];
-				return cache.set(safeWidth, options.expanded, mode, clampDiffLinesToWidth(summaryRows, safeWidth));
+				return cache.set(safeWidth, options.expanded, mode, themeKey, clampDiffLinesToWidth(summaryRows, safeWidth));
 			}
 
 			const data = getDetailedData();
@@ -2510,7 +2541,7 @@ export function renderWriteDiffResult(
 				? [header, frame, ...bodyWithLimit, frame]
 				: [header, ...bodyWithLimit];
 			const finalLines = clampDiffLinesToWidth(renderedLines, safeWidth);
-			return cache.set(safeWidth, options.expanded, mode, finalLines);
+			return cache.set(safeWidth, options.expanded, mode, themeKey, finalLines);
 		},
 		invalidate: cache.invalidate,
 	};
