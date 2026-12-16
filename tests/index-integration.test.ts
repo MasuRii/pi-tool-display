@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-} from "@earendil-works/pi-coding-agent";
-import toolDisplayExtension from "../src/index.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after } from "node:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { MarkdownTransformer } from "../src/thinking-label.ts";
+
+// The config store resolves its path when the extension is imported.
+const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+const agentDir = mkdtempSync(join(tmpdir(), "pi-tool-display-index-"));
+process.env.PI_CODING_AGENT_DIR = agentDir;
+after(() => {
+  if (previousAgentDir === undefined) {
+    delete process.env.PI_CODING_AGENT_DIR;
+  } else {
+    process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  }
+  rmSync(agentDir, { recursive: true, force: true });
+});
+const { default: toolDisplayExtension } = await import("../src/index.ts");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -25,6 +39,7 @@ function createApiStub(
   overrides: Partial<{
     registerTool: (tool: unknown) => void;
     registerCommand: (name: string, cmd: unknown) => void;
+    supportsMarkdown: boolean;
     on: (event: string, handler: (...args: unknown[]) => unknown) => void;
     getAllTools: () => unknown[];
     getCommands: () => Array<{ name: string }>;
@@ -34,12 +49,17 @@ function createApiStub(
   capturedTools: Array<{ name: string } & Record<string, unknown>>;
   capturedCommands: CapturedCommand[];
   capturedHandlers: CapturedHandler[];
+  transformers: MarkdownTransformer[];
 } {
   const capturedTools: Array<{ name: string } & Record<string, unknown>> = [];
   const capturedCommands: CapturedCommand[] = [];
   const capturedHandlers: CapturedHandler[] = [];
+  const transformers: MarkdownTransformer[] = [];
 
   const api = {
+    registerMarkdownTransformer: overrides.supportsMarkdown
+      ? (transform: MarkdownTransformer) => transformers.push(transform)
+      : undefined,
     registerTool(tool: unknown): void {
       capturedTools.push(tool as { name: string } & Record<string, unknown>);
       overrides.registerTool?.(tool);
@@ -60,30 +80,35 @@ function createApiStub(
     },
   } as unknown as ExtensionAPI;
 
-  return { api, capturedTools, capturedCommands, capturedHandlers };
+  return { api, capturedTools, capturedCommands, capturedHandlers, transformers };
 }
 
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-test("entry point registers expected lifecycle handlers", () => {
+test("entry point loads on older hosts without message or context hooks", () => {
   const { api, capturedHandlers } = createApiStub();
   toolDisplayExtension(api);
 
   const eventNames = capturedHandlers.map((h) => h.event);
-  // Thinking-label handlers
-  assert.ok(eventNames.includes("message_update"), "message_update handler registered");
-  assert.ok(eventNames.includes("message_end"), "message_end handler registered");
-  assert.ok(eventNames.includes("context"), "context handler registered");
-  // Lifecycle handlers from index.ts directly
-  assert.ok(eventNames.includes("session_start"), "session_start handler registered");
-  assert.ok(eventNames.includes("before_agent_start"), "before_agent_start handler registered");
-  // User-message-box lifecycle handlers
-  const sessionStartCount = eventNames.filter((e) => e === "session_start").length;
-  assert.ok(sessionStartCount >= 1, "at least one session_start handler registered");
-  const beforeAgentStartCount = eventNames.filter((e) => e === "before_agent_start").length;
-  assert.ok(beforeAgentStartCount >= 1, "at least one before_agent_start handler registered");
+  assert.ok(eventNames.includes("session_start"));
+  assert.ok(eventNames.includes("before_agent_start"));
+  for (const event of ["message_update", "message_end", "context"]) {
+    assert.ok(!eventNames.includes(event), event);
+  }
+});
+
+test("disabled extension registers no thinking transformer or lifecycle hooks", (t) => {
+  const configDir = join(agentDir, "extensions", "pi-tool-display");
+  mkdirSync(configDir, { recursive: true });
+  t.after(() => rmSync(configDir, { recursive: true, force: true }));
+  writeFileSync(join(configDir, "config.json"), JSON.stringify({ enabled: false }));
+
+  const { api, capturedHandlers, transformers } = createApiStub({ supportsMarkdown: true });
+  toolDisplayExtension(api);
+  assert.equal(transformers.length, 0);
+  assert.equal(capturedHandlers.length, 0);
 });
 
 test("entry point registers tool-display command", () => {
@@ -139,11 +164,11 @@ test("before_agent_start handler refreshes capabilities without crashing", async
 });
 
 test("multiple calls to toolDisplayExtension are idempotent", () => {
-  const { api, capturedTools, capturedCommands, capturedHandlers } = createApiStub();
+  const { api, capturedTools, capturedCommands, transformers } = createApiStub({ supportsMarkdown: true });
 
-  // Call twice
   toolDisplayExtension(api);
   toolDisplayExtension(api);
+  assert.equal(transformers.length, 1);
 
   // Second call should not throw. Tools may be registered again (that's up
   // to the extension loader to deduplicate), but the extension itself must
@@ -214,72 +239,24 @@ test("graceful degradation: extension throws when on is missing", () => {
   );
 });
 
-test("lifecycle events fire in expected order during a session lifecycle", async () => {
-  // Simulate the sequence: setup → before_agent_start → session_start
-  const { api, capturedHandlers } = createApiStub();
-
+test("session start supplies the UI for the entry point's thinking transformer", async () => {
+  const { api, capturedHandlers, transformers } = createApiStub({ supportsMarkdown: true });
   toolDisplayExtension(api);
+  assert.equal(transformers.length, 1);
 
-  // Manually invoke handlers in expected lifecycle order
-  const beforeHandler = capturedHandlers.find((h) => h.event === "before_agent_start")?.handler;
-  const sessionHandler = capturedHandlers.find((h) => h.event === "session_start")?.handler;
-  const messageUpdateHandler = capturedHandlers.find((h) => h.event === "message_update")?.handler;
-  const messageEndHandler = capturedHandlers.find((h) => h.event === "message_end")?.handler;
-  const contextHandler = capturedHandlers.find((h) => h.event === "context")?.handler;
-
-  assert.ok(beforeHandler, "before_agent_start handler found");
-  assert.ok(sessionHandler, "session_start handler found");
-
-  // Simulate a session lifecycle
-  await beforeHandler();
-  await sessionHandler(
-    {},
-    { ui: { theme: { fg: (_c: string, t: string) => t }, notify: () => {} } },
-  );
-
-  // Simulate message lifecycle for thinking labels
-  if (messageUpdateHandler) {
-    await messageUpdateHandler(
-      {
-        message: {
-          role: "assistant",
-          api: "anthropic-messages",
-          content: [{ type: "thinking", thinking: "test" }],
-        },
-      },
-      { ui: { theme: { fg: (_c: string, t: string) => `[${_c}]${t}` } } },
-    );
+  const ctx = {
+    hasUI: true,
+    ui: { theme: { fg: (color: string, text: string) => `[${color}]${text}` }, notify() {} },
+  };
+  for (const name of ["session_start", "before_agent_start"]) {
+    for (const { event, handler } of capturedHandlers) {
+      if (event === name) await handler({}, ctx);
+    }
   }
 
-  if (messageEndHandler) {
-    await messageEndHandler(
-      {
-        message: {
-          role: "assistant",
-          api: "openai-chat",
-          content: [{ type: "thinking", thinking: "done" }],
-        },
-      },
-      {},
-    );
-  }
-
-  if (contextHandler) {
-    await contextHandler(
-      {
-        messages: [
-          {
-            role: "assistant",
-            content: [{ type: "thinking", thinking: "\x1b[31mThinking: \x1b[0mcontext" }],
-          },
-        ],
-      },
-      {},
-    );
-  }
-
-  // All handlers executed without throwing - this is the main assertion
-  assert.ok(true, "lifecycle handlers completed without error");
+  const [transform] = transformers;
+  assert.equal(transform("body", { messageType: "assistant-thinking" }), "[accent]Thinking:\n\nbody");
+  assert.equal(transform("body", { messageType: "assistant" }), "body");
 });
 
 test("session_start handler tolerates missing ctx.ui", async () => {

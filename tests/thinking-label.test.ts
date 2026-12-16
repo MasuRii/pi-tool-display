@@ -1,72 +1,67 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registerThinkingLabeling } from "../src/thinking-label.ts";
+import { registerThinkingLabeling, type MarkdownTransformer } from "../src/thinking-label.ts";
 
-type CapturedHandler = (event: unknown, ctx?: unknown) => Promise<void> | void;
+type CapturedHandler = (event: unknown, ctx: unknown) => Promise<void> | void;
 
-function captureThinkingHandlers(): Map<string, CapturedHandler> {
+function captureRegistration() {
   const handlers = new Map<string, CapturedHandler>();
-  registerThinkingLabeling({
-    on(eventName: string, handler: CapturedHandler): void {
-      handlers.set(eventName, handler);
+  const transformers: MarkdownTransformer[] = [];
+  const api = {
+    on(event: string, handler: CapturedHandler) {
+      handlers.set(event, handler);
     },
-  } as never);
-  return handlers;
+    registerMarkdownTransformer(transformer: MarkdownTransformer, ...options: unknown[]) {
+      assert.deepEqual(options, [], "hosts with the original hook need no options");
+      transformers.push(transformer);
+    },
+  };
+  registerThinkingLabeling(api as never);
+  assert.equal(transformers.length, 1);
+  const start = handlers.get("session_start");
+  assert.ok(start);
+  return { handlers, start, transform: transformers[0] };
 }
 
-test("thinking label formatting prefixes supported provider thinking blocks for display", async () => {
-  const handlers = captureThinkingHandlers();
-  const event = {
-    message: {
-      role: "assistant",
-      api: "anthropic-messages",
-      content: [{ type: "thinking", thinking: "checking options" }],
-    },
-  };
+const ui = {
+  theme: { fg: (color: string, text: string) => `[${color}]${text}` },
+};
 
-  await handlers.get("message_update")?.(event, {
-    ui: { theme: { fg: (color: string, text: string) => `[${color}]${text}` } },
-  });
-
-  assert.deepEqual(event.message.content, [
-    { type: "thinking", thinking: "[accent]Thinking: [thinkingText]checking options" },
-  ]);
+test("hosts without Markdown transformers keep native thinking and register no hooks", () => {
+  const events: string[] = [];
+  registerThinkingLabeling({ on: (event: string) => events.push(event) } as never);
+  assert.deepEqual(events, []);
 });
 
-test("thinking label formatting leaves unsupported explicit OpenAI APIs unchanged", async () => {
-  const handlers = captureThinkingHandlers();
-  const thinkingBlock = { type: "thinking", thinking: "raw reasoning" };
-  const event = {
-    message: {
-      role: "assistant",
-      api: "openai-chat",
-      content: [thinkingBlock],
-    },
-  };
+test("thinking labels use only session lifecycle events and the display transformer", async () => {
+  const { handlers, start, transform } = captureRegistration();
+  assert.deepEqual([...handlers.keys()].sort(), ["session_shutdown", "session_start"]);
 
-  await handlers.get("message_end")?.(event, {});
-
-  assert.equal(event.message.content[0], thinkingBlock);
+  const context = { messageType: "assistant-thinking" };
+  const markdown = "  # Options\n\n- first\n- second  \n";
+  assert.equal(transform(markdown, context), markdown, "before session start");
+  await start({}, { hasUI: false, ui });
+  assert.equal(transform(markdown, context), markdown, "without a UI");
+  await start({}, { hasUI: true, ui });
+  assert.equal(transform(markdown, context), `[accent]Thinking:\n\n${markdown}`);
 });
 
-test("thinking context sanitization removes presentation labels before model context", async () => {
-  const handlers = captureThinkingHandlers();
-  const event = {
-    messages: [
-      {
-        role: "assistant",
-        content: [
-          { type: "thinking", thinking: "\u001b[31mThinking: \u001b[0mThinking: final answer path" },
-        ],
-      },
-      { role: "user", content: "keep me" },
-    ],
-  };
+test("only assistant thinking receives a label", async () => {
+  const { start, transform } = captureRegistration();
+  await start({}, { hasUI: true, ui });
+  const markdown = "  keep this Markdown\n";
+  for (const messageType of ["user", "assistant", "custom", "summary", "changelog"]) {
+    assert.equal(transform(markdown, { messageType }), markdown, messageType);
+  }
+});
 
-  await handlers.get("context")?.(event, {});
-
-  assert.deepEqual(event.messages[0]?.content, [
-    { type: "thinking", thinking: "final answer path" },
-  ]);
-  assert.deepEqual(event.messages[1], { role: "user", content: "keep me" });
+test("the label composes with another extension's Markdown transformer in either order", async () => {
+  const { start, transform } = captureRegistration();
+  await start({}, { hasUI: true, ui });
+  const expand: MarkdownTransformer = (markdown) => markdown.replace(":check:", "✓");
+  const context = { messageType: "assistant-thinking", isStreaming: true };
+  for (const chain of [[expand, transform], [transform, expand]]) {
+    const result = chain.reduce((markdown, apply) => apply(markdown, context), ":check: partial");
+    assert.equal(result, "[accent]Thinking:\n\n✓ partial");
+  }
 });
