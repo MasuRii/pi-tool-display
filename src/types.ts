@@ -51,6 +51,8 @@ export interface ToolDisplayConfig {
 	enableNativeUserMessageBox: boolean;
 	userMessageBoxTitle: string;
 	userMessageBoxMaxWidth: number;
+	userMessageBoxVerticalPadding: number;
+	userMessageBoxTopMargin: number;
 	readOutputMode: ReadOutputMode;
 	searchOutputMode: SearchOutputMode;
 	mcpOutputMode: McpOutputMode;
@@ -82,6 +84,8 @@ export const DEFAULT_TOOL_DISPLAY_CONFIG: ToolDisplayConfig = {
 	enableNativeUserMessageBox: true,
 	userMessageBoxTitle: " user ",
 	userMessageBoxMaxWidth: 0,
+	userMessageBoxVerticalPadding: 1,
+	userMessageBoxTopMargin: 1,
 	readOutputMode: "hidden",
 	searchOutputMode: "hidden",
 	mcpOutputMode: "hidden",

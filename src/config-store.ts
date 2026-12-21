@@ -224,6 +224,18 @@ export function normalizeToolDisplayConfig(raw: unknown): ToolDisplayConfig {
 			1000,
 			DEFAULT_TOOL_DISPLAY_CONFIG.userMessageBoxMaxWidth,
 		),
+		userMessageBoxVerticalPadding: clampNumber(
+			source.userMessageBoxVerticalPadding,
+			0,
+			10,
+			DEFAULT_TOOL_DISPLAY_CONFIG.userMessageBoxVerticalPadding,
+		),
+		userMessageBoxTopMargin: clampNumber(
+			source.userMessageBoxTopMargin,
+			0,
+			10,
+			DEFAULT_TOOL_DISPLAY_CONFIG.userMessageBoxTopMargin,
+		),
 		readOutputMode: toReadOutputMode(source.readOutputMode),
 		searchOutputMode: toSearchOutputMode(source.searchOutputMode),
 		mcpOutputMode: toMcpOutputMode(source.mcpOutputMode),

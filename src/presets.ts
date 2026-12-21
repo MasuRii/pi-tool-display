@@ -66,6 +66,8 @@ function configsEqual(a: ToolDisplayConfig, b: ToolDisplayConfig): boolean {
 		a.enableNativeUserMessageBox === b.enableNativeUserMessageBox &&
 		a.userMessageBoxTitle === b.userMessageBoxTitle &&
 		a.userMessageBoxMaxWidth === b.userMessageBoxMaxWidth &&
+		a.userMessageBoxVerticalPadding === b.userMessageBoxVerticalPadding &&
+		a.userMessageBoxTopMargin === b.userMessageBoxTopMargin &&
 		a.readOutputMode === b.readOutputMode &&
 		a.searchOutputMode === b.searchOutputMode &&
 		a.mcpOutputMode === b.mcpOutputMode &&

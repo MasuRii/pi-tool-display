@@ -50,7 +50,12 @@ export default function registerNativeUserMessageBox(
   const isEnabled = (): boolean => getConfig().enableNativeUserMessageBox;
   const getOptions = (): UserMessageBoxOptions => {
     const config = getConfig();
-    return { title: config.userMessageBoxTitle, maxWidth: config.userMessageBoxMaxWidth };
+    return {
+      title: config.userMessageBoxTitle,
+      maxWidth: config.userMessageBoxMaxWidth,
+      verticalPadding: config.userMessageBoxVerticalPadding,
+      topMargin: config.userMessageBoxTopMargin,
+    };
   };
 
   patchUserMessageRender(getTheme, isEnabled, getOptions);

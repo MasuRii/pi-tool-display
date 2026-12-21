@@ -32,6 +32,10 @@ export interface UserMessageBoxOptions {
   title: string;
   /** Max box width in columns; 0 means full width. */
   maxWidth: number;
+  /** Blank padding lines above and below the box content. */
+  verticalPadding: number;
+  /** Blank lines above the box. */
+  topMargin: number;
 }
 
 interface CachedUserMessageMarkdownRenderer {
@@ -46,6 +50,8 @@ interface CachedUserMessageMarkdownRenderer {
 interface CachedUserMessageFinalOutput {
   width: number;
   title: string;
+  verticalPadding: number;
+  topMargin: number;
   theme: UserMessageTheme | undefined;
   hasMarkdownState: boolean;
   text?: string;
@@ -221,8 +227,16 @@ function hasSameFinalOutputState(
   theme: UserMessageTheme | undefined,
   markdownState: UserMessageMarkdownState | undefined,
   title: string,
+  verticalPadding: number,
+  topMargin: number,
 ): boolean {
-  if (cached.width !== width || cached.theme !== theme || cached.title !== title) {
+  if (
+    cached.width !== width
+    || cached.theme !== theme
+    || cached.title !== title
+    || cached.verticalPadding !== verticalPadding
+    || cached.topMargin !== topMargin
+  ) {
     return false;
   }
 
@@ -247,11 +261,15 @@ function toFinalOutputCacheEntry(
   markdownState: UserMessageMarkdownState | undefined,
   output: string[],
   title: string,
+  verticalPadding: number,
+  topMargin: number,
 ): CachedUserMessageFinalOutput {
   if (!markdownState) {
     return {
       width,
       title,
+      verticalPadding,
+      topMargin,
       theme,
       hasMarkdownState: false,
       output,
@@ -261,6 +279,8 @@ function toFinalOutputCacheEntry(
   return {
     width,
     title,
+    verticalPadding,
+    topMargin,
     theme,
     hasMarkdownState: true,
     text: markdownState.text,
@@ -393,12 +413,14 @@ export function patchNativeUserMessagePrototype(
         const options = getOptions?.();
         const titleText = options?.title ?? DEFAULT_TITLE_TEXT;
         const maxWidth = options?.maxWidth ?? 0;
+        const verticalPadding = options?.verticalPadding ?? 1;
+        const topMargin = options?.topMargin ?? USER_MESSAGE_TOP_MARGIN_LINES;
         const boxWidth = maxWidth > 0
           ? Math.max(MIN_BORDER_WIDTH, Math.min(safeWidth, maxWidth))
           : safeWidth;
         if (canCacheFinalOutput) {
           const cached = finalOutputCache.get(this as object);
-          if (cached && hasSameFinalOutputState(cached, boxWidth, theme, markdownState, titleText)) {
+          if (cached && hasSameFinalOutputState(cached, boxWidth, theme, markdownState, titleText, verticalPadding, topMargin)) {
             return cached.output;
           }
         }
@@ -414,10 +436,11 @@ export function patchNativeUserMessagePrototype(
         const contentLines = normalizeUserMessageContentLines(lines);
         const paddedContentLines = addUserMessageVerticalPadding(
           contentLines.length > 0 ? contentLines : [""],
+          verticalPadding,
         );
 
         const output = [
-          ...Array.from({ length: USER_MESSAGE_TOP_MARGIN_LINES }, () => ""),
+          ...Array.from({ length: topMargin }, () => ""),
           buildTopBorder(boxWidth, theme, titleText),
           ...paddedContentLines.map((renderLine) =>
             wrapContentLine(renderLine, boxWidth, theme),
@@ -428,7 +451,7 @@ export function patchNativeUserMessagePrototype(
         if (canCacheFinalOutput) {
           finalOutputCache.set(
             this as object,
-            toFinalOutputCacheEntry(boxWidth, theme, markdownState, output, titleText),
+            toFinalOutputCacheEntry(boxWidth, theme, markdownState, output, titleText, verticalPadding, topMargin),
           );
         }
 
