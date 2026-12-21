@@ -645,6 +645,31 @@ test("nativeRender width exactly 8 triggers native rendering", () => {
   assert.ok(rendered.some((line) => line.includes("╰")), "should have bottom border");
 });
 
+test("nativeRender uses configured title", () => {
+  const prototype: PatchableUserMessagePrototype = {
+    render: () => ["content"],
+  };
+  patchNativeUserMessagePrototype(prototype, () => undefined, () => true, () => ({
+    title: " custom ",
+    maxWidth: 0,
+  }));
+  const rendered = prototype.render(40);
+  assert.ok(rendered[1]?.includes(" custom "), "top border uses configured title");
+});
+
+test("nativeRender clamps box width to configured maxWidth", () => {
+  const prototype: PatchableUserMessagePrototype = {
+    render: () => ["content"],
+  };
+  patchNativeUserMessagePrototype(prototype, () => undefined, () => true, () => ({
+    title: " user ",
+    maxWidth: 30,
+  }));
+  const rendered = prototype.render(80);
+  assert.equal(rendered[1]?.length, 30, "top border is maxWidth columns wide");
+  assert.equal(rendered.at(-1)?.length, 30, "bottom border is maxWidth columns wide");
+});
+
 test("nativeRender width 0 bypasses native rendering", () => {
   let capturedWidth: number | undefined;
   const prototype: PatchableUserMessagePrototype = {

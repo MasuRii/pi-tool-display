@@ -145,6 +145,10 @@ A starter template is included at `config/config.example.json`.
 | `registerToolOverrides` | object | all `true` | Built-in tool ownership flags |
 | `customToolOverrides` | object | `{}` | Explicit opt-in rendering rules for non-built-in extension tools |
 | `enableNativeUserMessageBox` | boolean | `true` | Enable bordered user prompt rendering |
+| `userMessageBoxTitle` | string | `" user "` | Title shown in the user prompt box border |
+| `userMessageBoxMaxWidth` | number | `0` | Max user prompt box width in columns (`0` = full terminal width) |
+| `userMessageBoxVerticalPadding` | number | `1` | Blank padding lines above and below the box content |
+| `userMessageBoxTopMargin` | number | `1` | Blank lines above the user prompt box |
 | `readOutputMode` | string | `"hidden"` | `hidden`, `summary`, or `preview` |
 | `searchOutputMode` | string | `"hidden"` | `hidden`, `count`, or `preview` |
 | `mcpOutputMode` | string | `"hidden"` | `hidden`, `summary`, or `preview` |
@@ -256,6 +260,10 @@ Notes:
     }
   },
   "enableNativeUserMessageBox": true,
+  "userMessageBoxTitle": " user ",
+  "userMessageBoxMaxWidth": 0,
+  "userMessageBoxVerticalPadding": 1,
+  "userMessageBoxTopMargin": 1,
   "readOutputMode": "summary",
   "searchOutputMode": "count",
   "mcpOutputMode": "summary",

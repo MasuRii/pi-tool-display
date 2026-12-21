@@ -22,6 +22,10 @@
     }
   },
   "enableNativeUserMessageBox": true,
+  "userMessageBoxTitle": " user ",
+  "userMessageBoxMaxWidth": 0,
+  "userMessageBoxVerticalPadding": 1,
+  "userMessageBoxTopMargin": 1,
   "readOutputMode": "hidden",
   "searchOutputMode": "hidden",
   "mcpOutputMode": "hidden",

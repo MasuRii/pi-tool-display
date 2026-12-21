@@ -5,6 +5,7 @@ import {
 import {
   patchNativeUserMessagePrototype,
   type PatchableUserMessagePrototype,
+  type UserMessageBoxOptions,
   type UserMessageTheme,
 } from "./user-message-box-renderer.js";
 import { unregisterUserMessageRenderPrototypePatch } from "./user-message-box-patch.js";
@@ -20,11 +21,13 @@ function getUserMessagePrototype(): PatchableUserMessagePrototype {
 function patchUserMessageRender(
   getTheme: () => UserMessageTheme | undefined,
   isEnabled: () => boolean,
+  getOptions: () => UserMessageBoxOptions,
 ): void {
   patchNativeUserMessagePrototype(
     getUserMessagePrototype(),
     getTheme,
     isEnabled,
+    getOptions,
   );
 }
 
@@ -45,8 +48,17 @@ export default function registerNativeUserMessageBox(
 
   const getTheme = (): UserMessageTheme | undefined => activeTheme;
   const isEnabled = (): boolean => getConfig().enableNativeUserMessageBox;
+  const getOptions = (): UserMessageBoxOptions => {
+    const config = getConfig();
+    return {
+      title: config.userMessageBoxTitle,
+      maxWidth: config.userMessageBoxMaxWidth,
+      verticalPadding: config.userMessageBoxVerticalPadding,
+      topMargin: config.userMessageBoxTopMargin,
+    };
+  };
 
-  patchUserMessageRender(getTheme, isEnabled);
+  patchUserMessageRender(getTheme, isEnabled, getOptions);
 
   onReloadShutdown(pi, () => {
     restoreUserMessageRender();
@@ -55,12 +67,12 @@ export default function registerNativeUserMessageBox(
   });
 
   pi.on("before_agent_start", async () => {
-    patchUserMessageRender(getTheme, isEnabled);
+    patchUserMessageRender(getTheme, isEnabled, getOptions);
   });
 
   pi.on("session_start", async (_event, ctx) => {
     activeTheme = ctx?.ui?.theme as unknown as UserMessageTheme;
-    patchUserMessageRender(getTheme, isEnabled);
+    patchUserMessageRender(getTheme, isEnabled, getOptions);
   });
 
 }

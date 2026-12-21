@@ -97,9 +97,12 @@ export function normalizeUserMessageContentLine(line: string): string {
   return sanitizeUserMessageAnsi(line);
 }
 
-export function addUserMessageVerticalPadding(lines: string[]): string[] {
+export function addUserMessageVerticalPadding(
+  lines: string[],
+  paddingLines: number = USER_MESSAGE_VERTICAL_PADDING_LINES,
+): string[] {
   const padding = Array.from(
-    { length: USER_MESSAGE_VERTICAL_PADDING_LINES },
+    { length: paddingLines },
     () => "",
   );
   return [...padding, ...lines, ...padding];
