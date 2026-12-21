@@ -215,6 +215,15 @@ export function normalizeToolDisplayConfig(raw: unknown): ToolDisplayConfig {
 			source.enableNativeUserMessageBox,
 			DEFAULT_TOOL_DISPLAY_CONFIG.enableNativeUserMessageBox,
 		),
+		userMessageBoxTitle: typeof source.userMessageBoxTitle === "string"
+			? source.userMessageBoxTitle
+			: DEFAULT_TOOL_DISPLAY_CONFIG.userMessageBoxTitle,
+		userMessageBoxMaxWidth: clampNumber(
+			source.userMessageBoxMaxWidth,
+			0,
+			1000,
+			DEFAULT_TOOL_DISPLAY_CONFIG.userMessageBoxMaxWidth,
+		),
 		readOutputMode: toReadOutputMode(source.readOutputMode),
 		searchOutputMode: toSearchOutputMode(source.searchOutputMode),
 		mcpOutputMode: toMcpOutputMode(source.mcpOutputMode),
